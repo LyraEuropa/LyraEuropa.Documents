@@ -1,0 +1,25 @@
+* text=auto eol=lf
+
+docs/third-party-licenses/** -text
+*.ttf binary
+*.png binary
+*.jpg binary
+*.gif binary
+*.bmp binary
+*.tif binary
+*.bgr binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.jbig2 binary
+*.pbm binary
+*.jp2 binary
+*.jpf binary
+*.j2k binary
+*.pgm binary
+
+# Adobe AFM files ship byte for byte as published (their licence asks for every modification to be noted).
+src/LyraEuropa.Documents/Fonts/Bundled/Adobe/** -text
+
+# Ecma-376 XML schemas ship byte for byte as published (the Ecma copyright notice forbids modifying them).
+src/LyraEuropa.Documents/Word/Schemas/** -text

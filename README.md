@@ -1,0 +1,228 @@
+<!-- SPDX-License-Identifier: EUPL-1.2 -->
+# LyraEuropa.Documents
+
+A .NET library to **create, edit, convert and read documents**: Word, Excel, PDF, Markdown and CSV. One
+NuGet package, no user interface, no dependency, licensed under EUPL-1.2.
+
+> **Status: 1.0.0 (unreleased).**
+
+## What the package does
+
+| Format | Create | Edit | Read | Convert |
+|---|---|---|---|---|
+| Word (`.docx`) | yes | yes, tracked changes accepted or rejected, fields and contents updated | text and structure, charts, schema validation | to PDF, to HTML, to Markdown |
+| Excel (`.xlsx`) | yes | yes, in place without loss | cells, sheets and charts | to PDF, to CSV, to HTML |
+| PDF | yes, AES-256 encryption, PDF/A-2b and PDF/A-2u | merge, split, compress, reorder, rotate, stamp text and images, watermark, encrypt, redact by area or text match, fill and flatten forms, field formats, signature fields, sign (PAdES B-B) | text, form fields and their formats, signatures verified, **no OCR** | from Word, Excel, Markdown, HTML, images; to PNG; to Word, Markdown and HTML from the text layer |
+| Markdown | yes | yes | yes | to PDF, to Word, to HTML |
+| CSV | yes | yes | yes | to Excel |
+
+PDF operations: merge several files, split a file (by pages or ranges), compress (images and streams),
+extract the text of a PDF that contains text, read the metadata, render a page to a PNG image (`PdfRenderer`:
+paths, text, images including JBIG2 and JPEG 2000, shadings, tiling and shading patterns, the sixteen blend modes,
+soft masks and transparency groups, composited in RGB). Forms
+(`PdfForm`) are read, filled with appearances drawn in embedded fonts and flattened, as incremental updates that
+keep the original bytes. `PdfDocumentBuilder.Conformance` and the conversion options write PDF/A-2b or
+PDF/A-2u (sRGB output intent with a profile computed in code, XMP identification, no encryption). `PdfSigner`
+signs with an application certificate (PAdES baseline B-B, detached CMS written with `System.Formats.Asn1`) and
+verifies signatures (byte range, digest, signature, signing certificate; certificate trust is the application's).
+PDF writing (`PdfFlowLayout`) flows paragraphs, images and tables (borders per side, header rows repeated) across pages,
+reserves header and footer zones (`PdfFlowOptions.HeaderHeight`, `FooterHeight`), and lays out fixed-width aligned
+blocks (`AddBlock`) and padded filled boxes (`AddBox`); fonts come in regular, semi-bold (`PdfFont.AsSemiBold`),
+bold and italic.
+
+`PdfRedactor.Redact` truly redacts (the text and image pixels under an area are removed from the new file, not covered), and refuses (`PdfRedactionException`, no
+document produced) a page whose text is shown with a font it cannot resolve, since it could not tell whether that text
+lies under an area. What it cannot rewrite under an area is removed whole and reported in its gaps (forms nested too
+deep or undecodable, tiling patterns whose cell shows text or images); vector graphics and shadings under an area are
+painted over, not removed. `PdfRedactor.FindText` lists the areas of a string or a regular expression on every page
+and `PdfRedactor.RedactText` redacts them the same way.
+
+`PdfStamper.AddText` writes text at a position, `PdfStamper.StampImage` places an image and
+`PdfStamper.Watermark` writes text across the chosen pages (angle, opacity, in front of or behind the content). `PdfForm.SetFormat` writes the
+format of a field (date with its pattern, time, number, percent, special) that `PdfFormField.Format` reads,
+`PdfFieldValue.Date` and `PdfFieldValue.Number` fill a field in its format, and `PdfForm.AddSignatureField` adds an
+empty signature field that `PdfSigner` can sign (`PdfSignatureOptions.FieldName`). The conversions to PDF write the
+document information given in their options (`Information`: title, author, subject, keywords, creator, producer)
+in the Info dictionary and the XMP metadata; a producer left empty reads `LyraEuropa.Documents`.
+
+`PdfToWord`, `PdfToMarkdown` and `PdfToHtml` rebuild paragraphs, headings, simple tables and images from the text layer
+of a PDF; a page with no text layer is listed in `ScannedPages`, and the text an application's recogniser
+(`PdfWordOptions.TextRecognizer`) returns for such a page is placed instead and listed in `RecognizedPages`.
+
+Encryption and password-protected PDFs also work in a browser (Blazor WebAssembly), where the platform offers no AES or
+MD5 and no compatibility normalisation: the package uses its own AES, MD5 and SHA-2 there and the platform's
+everywhere else.
+
+Charts (`Chart`, read from `XlsxWorksheet.Charts` and from `WordChart`) are read with their series, titles, legend
+and colours, and drawn as vector graphics in the PDF of a Word or Excel conversion: clustered, stacked, percent
+stacked and horizontal bars, lines, pies and doughnuts. A chart of another type (3-D, area, scatter, radar, stock,
+surface, bubble) is drawn as its frame and title only, its type reported as a gap. A combination chart draws its first
+bar, line, pie or doughnut type with that type's series and reports the other types of its plot area as gaps. A chart
+of a type introduced by Office 2016 (waterfall, treemap, funnel...) is skipped and reported in a Word document, and
+drawn as an empty frame, reported, in an Excel sheet. Axes use an automatic scale, and Word to HTML and Markdown leave
+charts out (reported). A series holds at most 100,000 points and a chart at most 1,000,000 (its series times its
+longest series): the series past that are left out and the chart is reported. Sizes are those of the points a chart
+holds, not those it declares; a number that is not finite reads as missing, and the gap width, hole size and first
+slice angle are held to the ranges of the schema. A chart, drawing or theme part that cannot be read is skipped (a
+theme: the Office colours are used) and reported (for a workbook, in the gaps of Excel to PDF), and does not fail the
+load of the document or workbook.
+
+Word to HTML gives one standalone page (style sheet embedded, pictures as `data:` URIs, nothing fetched) in which
+every paragraph carries `data-address`, the address `WordEditor` gives the same paragraph, so a viewer can
+point at the paragraph an edit will touch. Document text is always encoded and only `http`, `https` and
+`mailto` links keep their address.
+
+Word to HTML and Excel to HTML write no `style` attribute: the formatting of each element is a generated class
+(`lyra-s0`, `lyra-s1`..., identical formatting sharing one class) of a single style sheet, so the page shows under a
+strict Content-Security-Policy without `'unsafe-inline'`:
+
+- `StyleSheetHref` links the sheet (`<link rel="stylesheet">`) instead of embedding it; serve its text
+  (`WordHtmlResult.StyleSheet`, or `ExcelToHtml.ConvertWithStyleSheet(...).StyleSheet`) as a file for
+  `style-src 'self'`.
+- `StyleSheetNonce` puts a nonce on the `style` (or `link`) element for `style-src 'nonce-…'`; only a CSP
+  base64 value is accepted, anything else throws `ArgumentException`.
+- `WordHtmlOptions.ImageUrlPrefix` serves pictures apart for `img-src 'self'`: `src` becomes the prefix followed
+  by `image1.png`, `image2.jpg`..., and `WordHtmlResult.Images` holds each name, media type and bytes. Without it,
+  pictures stay `data:` URIs.
+
+A consumer that shows only the page body must now include the style sheet too. HTML to Word reads the single-class
+rules of a page's own `style` elements (those for `all` or `screen` media and `text/css`), so such a page converts back to Word with its formatting; a linked style
+sheet is never fetched and is reported in the gaps.
+
+What a read or a conversion could not render faithfully is listed in the `Gaps` of its result, in English. Each
+entry of `GapDetails` is the same gap with a stable code, which `Describe` gives in the language of a culture
+(English and French shipped, the current UI culture by default):
+
+```csharp
+var result = WordToPdf.Convert(docx);
+var remarks = result.GapDetails.Select(g => g.Describe(CultureInfo.GetCultureInfo("fr-FR")));
+```
+
+The conversions to PDF (`WordToPdf`, `ExcelToPdf`, `HtmlToPdf`, `MarkdownToPdf`) and page rendering (`PdfRenderer`) accept a `CancellationToken` and throw `OperationCanceledException`, returning no partial output.
+
+Companion tools: HTML parsing and sanitising, text diff (lines and words).
+
+## What it does not do
+
+- **No OCR**: a scanned PDF (images only) gives no text. `PdfToWord` reports each page without a text layer in its
+  `ScannedPages` and accepts a recogniser supplied by the application (`PdfWordOptions.TextRecognizer`).
+- **No user interface**: components that display or edit documents belong to a separate UI library, which
+  can use this package.
+- **Saving a loaded `XlsxWorkbook` is not lossless**: it keeps cells, styles, merges, panes and filters only.
+  `XlsxEditor` edits cells in place and keeps everything else the file holds (charts, pictures, conditional
+  formats, validations, comments, pivot tables). Its charts are read (`XlsxWorksheet.Charts`) but not written.
+- **Formulas are recalculated only on request** (`XlsxWorkbook.Recalculate`) and only with the operators and
+  common functions the engine computes; defined names, table and multi-sheet references, INDIRECT and OFFSET
+  keep their last computed result and are reported.
+- Word to HTML leaves line and page breaks to the browser and lists what it approximates in its gaps; Word to
+  Markdown lists what Markdown cannot carry (underline, headers and footers, comments, merged cells...).
+- Word to PDF wraps text around the floating shapes of body paragraphs (tight and through wrapping by the bounding
+  box; not in tables, headers or footers), orders right-to-left and mixed text by the Unicode Bidirectional Algorithm
+  with bidirectional classes derived from the Unicode categories, and draws Arabic letters without joining forms.
+
+## Layout
+
+One package, one namespace per format, conversions on their own:
+
+- `LyraEuropa.Documents.Pdf`
+- `LyraEuropa.Documents.Pdf.Text` (`page.Letters`, `page.Images`, `page.Text`: the text and images of a page)
+- `LyraEuropa.Documents.Pdf.Forms` (`PdfForm`: read, fill and flatten interactive forms)
+- `LyraEuropa.Documents.Pdf.Signing` (`PdfSigner`: PAdES baseline B-B signing and verification)
+- `LyraEuropa.Documents.Word`
+- `LyraEuropa.Documents.Word.Editing` (`WordEditor`: in-place edits, tracked changes accepted or rejected)
+- `LyraEuropa.Documents.Word.Validation` (`WordSchemaValidator`: validation against the ECMA-376 schemas)
+- `LyraEuropa.Documents.Excel` (`XlsxWorkbook.Recalculate`: formula recalculation)
+- `LyraEuropa.Documents.Excel.Values` (`CellReference`, `ExcelDate`, `NumberFormatter`: A1 references, serial dates
+  and number formats)
+- `LyraEuropa.Documents.Excel.Editing` (`XlsxEditor`: in-place cell edits)
+- `LyraEuropa.Documents.Markdown`
+- `LyraEuropa.Documents.Csv`
+- `LyraEuropa.Documents.Html`
+- `LyraEuropa.Documents.Diff`
+- `LyraEuropa.Documents.Conversion` (Word to PDF, Word to HTML, Word to Markdown, Excel to PDF, Excel to HTML,
+  HTML and Markdown to Word or PDF, images to PDF; `WordFieldUpdater`: tables of contents and fields updated from
+  the layout)
+
+Shared building blocks the formats rely on, public for direct use:
+
+- `LyraEuropa.Documents.Fonts` (`TrueTypeFont`, `TrueTypeSubsetter`, `FontLibrary`: font reading, subsetting and the
+  shipped font set)
+- `LyraEuropa.Documents.Charts` (`Chart`, `ChartSeries`: the chart model shared by Excel and Word)
+- `LyraEuropa.Documents.Imaging` (`ImageDecoder`, `PngCodec`, `JpegEncoder`, `ImageScaler`, `RasterImage`: image
+  codecs and rasters)
+- `LyraEuropa.Documents.Text` (`TextEncodingDetector`, `Windows1252Encoding`: text encoding detection)
+
+## Untrusted input on a server
+
+Every reader is bounded by default, sized for real office documents rather than for a shared server:
+
+- DOCX and XLSX (`PackageLimits.Default`): 2,000 entries, 256 MiB for one part, 1 GiB in total, a compression ratio
+  of at most 200 for parts over 1 MiB. A service accepting uploads should pass lower limits, for example
+  `XlsxWorkbook.Load(stream, new PackageLimits { MaxPartSize = 32L << 20, MaxTotalSize = 128L << 20 })`.
+- PDF: `PdfDocument.Open(stream)` reads at most 1 GiB; `PdfDocument.Open(stream, password, maxLength)` sets the limit.
+- Excel to CSV: `maxCells` bounds the used range written.
+
+## Requirements
+
+The package targets `net10.0` and `net11.0`. Building it from source needs the .NET SDK 11.0.100 or later (`global.json`).
+
+`PdfPage.Text`, `PdfPage.Letters`, `PdfPage.Images` and the members of the HTML nodes (`QuerySelector`, `OuterHtml`,
+`InnerHtml`, `Children`, `ParentElement`, `Matches`, `Closest`) are C# 14 extension members: the calling project needs the
+C# 14 compiler (the .NET 10 SDK or later, with a `LangVersion` of `14` or `latest`) and the `using` of their namespace
+(`LyraEuropa.Documents.Pdf.Text`, `LyraEuropa.Documents.Html`).
+
+## Dependencies
+
+**None.** The package uses only the .NET base class library (`System.IO.Compression`, `System.Xml`,
+`System.Security.Cryptography`, `System.Formats.Asn1`). Everything else (Word, Excel and PDF reading and writing, fonts, images,
+Markdown, CSV, HTML, diff, rendering) is written in this repository. Adding a NuGet package to `src/` is
+the owner's decision.
+
+The test projects use xUnit v3, `Microsoft.Testing.Extensions.TrxReport` and `coverlet.MTP`; they never
+ship in the package.
+
+Third-party data shipped in the package:
+
+- the Liberation (Sans, Serif, Mono), Carlito and Caladea fonts and Noto Sans Symbols 2 (release
+  `NotoSansSymbols2-v2.008` of https://github.com/notofonts/symbols, unhinted TrueType), under the SIL Open
+  Font License 1.1 (free commercial use, embedding allowed, sold only with software; licences in
+  `src/LyraEuropa.Documents/Fonts/Bundled/LICENSE-*.txt`, packed under `fonts/`);
+- in the separate `LyraEuropa.Documents.Fonts.dll` of the same package, loaded only when an application calls it,
+  the Selawik, Gelasio, Noto Sans, Noto Serif, Roboto, Open Sans and Lato fonts, under the SIL Open Font License
+  1.1 (licences and their sources and hashes in `src/LyraEuropa.Documents.Fonts/Fonts/LICENSE-*.txt` and
+  `NOTICE.txt`, embedded in that assembly and packed under `fonts/extra/`). `DocumentFonts.Register(library)` adds
+  them to a `FontLibrary` (`DocumentFonts.CreateLibrary()` returns a library holding them): Segoe UI draws
+  with Selawik, Georgia with Gelasio, Aptos with Roboto (widths differ) and Aptos Serif with Noto Serif, each
+  substitution reported as a gap, and Noto Sans and Noto Serif become the fallbacks of unknown sans and serif
+  fonts; `DocumentFonts.Licence(family)` and
+  `DocumentFonts.Notice()` return the licence texts;
+- the Symbol font metrics of Adobe's Core 14 AFM files (`Symbol.afm` from
+  https://download.macromedia.com/pub/developer/opentype/tech-notes/Core14_AFMs.zip), unmodified, with
+  their licence `MustRead.html` (use, copy and distribution for any purpose, copyright notices kept,
+  modifications noted), in `src/LyraEuropa.Documents/Fonts/Bundled/Adobe/`, packed under `fonts/adobe/`
+  and embedded in the assembly next to the metrics;
+- the Office Open XML schemas (W3C XML Schema) of ECMA-376 5th edition, from
+  https://ecma-international.org/publications-and-standards/standards/ecma-376/: the transitional schemas of
+  Part 4 (December 2016), the strict schemas of Part 1 (December 2016) and the content types and relationships
+  schemas of Part 2 (December 2021), only those a Word package needs, unmodified, under Ecma's default copyright
+  notice (copies and implementing works allowed, files unmodified, notice kept), in
+  `src/LyraEuropa.Documents/Word/Schemas/` with their notice `NOTICE-Ecma.txt` (sources, archive hashes, the one
+  in-memory workaround), embedded in the assembly and the notice packed under `schemas/`.
+
+## Development
+
+```powershell
+dotnet build                                                   # build
+dotnet test --project tests/LyraEuropa.Documents.Tests         # fast tests (a few seconds)
+dotnet test --project tests/LyraEuropa.Documents.StressTests   # long tests, before every release
+```
+
+The long tests read thousands of damaged files and large documents, and compare conversions run in
+parallel.
+
+Git flow: `main` for released versions, `develop` for integration. Contributors branch `feature/*` from
+`develop` and open a pull request to `develop`; the maintainer commits to `develop` directly.
+
+## Licence
+
+EUPL-1.2, see [LICENSE](LICENSE).
